@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+/* in-memory stand-in for Netlify Blobs */
+class Mem { constructor(){this.m=new Map();this.n=0}
+ async getWithMetadata(k,o){const r=this.m.get(k);if(!r)return null;return{data:o&&o.type==="json"?JSON.parse(r.v):o&&o.type==="arrayBuffer"?r.v:r.v,etag:r.etag,metadata:r.md||{}}}
+ async get(k,o){const r=this.m.get(k);return r?(o&&o.type==="json"?JSON.parse(r.v):r.v):null}
+ _put(k,v,opt,md){const cur=this.m.get(k);if(opt&&opt.onlyIfNew&&cur)return{modified:false};if(opt&&opt.onlyIfMatch&&(!cur||cur.etag!==opt.onlyIfMatch))return{modified:false};const etag="e"+(++this.n);this.m.set(k,{v,etag,md});return{modified:true,etag}}
+ async setJSON(k,d,o){return this._put(k,JSON.stringify(d),o)}
+ async set(k,v,o){return this._put(k,v,null,o&&o.metadata)}
+ async delete(k){this.m.delete(k)} }
+globalThis.__TEST_STORE__=new Mem();
+process.env.SESSION_SECRET="s3cret";process.env.TEAM_USERS="saren:pw1,pheap:pw2";process.env.TELEGRAM_BOT_TOKEN="T";process.env.TELEGRAM_WEBHOOK_SECRET="wh";process.env.STAFF_CHAT_IDS="900,901";process.env.SETUP_KEY="k1";
+const sent=[];
+globalThis.fetch=async(url,o)=>{const m=/bot[^/]+\/(\w+)/.exec(url);const b=o&&o.body?JSON.parse(o.body):{};sent.push({m:m&&m[1],...b});return{json:async()=>({ok:true,result:{username:"MalcamBot",message_id:1}})}};
+const L=await import("../netlify/functions/login.mjs"),D=await import("../netlify/functions/db.mjs"),A=await import("../netlify/functions/asset.mjs"),TG=await import("../netlify/functions/tg.mjs"),R=await import("../netlify/functions/reminders.mjs"),S=await import("../netlify/functions/tgsend.mjs"),C=await import("../netlify/functions/config.mjs"),ME=await import("../netlify/functions/me.mjs"),SU=await import("../netlify/functions/tg-setup.mjs");
+const req=(p,o={})=>new Request("https://x.test"+p,o);
+let ok=0;const t=async(n,f)=>{try{await f();ok++;console.log("pass",n)}catch(e){console.log("FAIL",n,e.message);process.exitCode=1}};
+
+let cookie="";
+await t("login rejects bad password",async()=>{const r=await L.default(req("/api/login",{method:"POST",body:JSON.stringify({user:"saren",pass:"no"})}));assert.equal(r.status,401)});
+await t("login works",async()=>{const r=await L.default(req("/api/login",{method:"POST",body:JSON.stringify({user:"Saren",pass:"pw1"})}));assert.equal(r.status,200);cookie=r.headers.get("set-cookie").split(";")[0];assert.match(cookie,/^sid=/)});
+const H={cookie};
+await t("me needs cookie",async()=>{assert.equal((await ME.default(req("/api/me"))).status,401);const r=await ME.default(req("/api/me",{headers:H}));assert.equal((await r.json()).user,"saren")});
+await t("tampered cookie rejected",async()=>{const r=await ME.default(req("/api/me",{headers:{cookie:cookie.slice(0,-3)+"abc"}}));assert.equal(r.status,401)});
+await t("db requires login",async()=>{assert.equal((await D.default(req("/api/db?col=agents"))).status,401)});
+await t("db put/get/304/delete",async()=>{
+ let r=await D.default(req("/api/db",{method:"PUT",headers:H,body:JSON.stringify({col:"agents",id:"a1",data:{n:"Pheap Sony",pv:"Kandal"}})}));assert.equal(r.status,200);
+ await D.default(req("/api/db",{method:"PUT",headers:H,body:JSON.stringify({col:"workers",id:"w1",data:{nl:"Worker One"}})}));
+ r=await D.default(req("/api/db?col=agents",{headers:H}));const et=r.headers.get("etag");const j=await r.json();assert.equal(j.docs.length,1);assert.equal(j.docs[0].id,"a1");
+ r=await D.default(req("/api/db?col=agents",{headers:{...H,"if-none-match":et}}));assert.equal(r.status,304);
+ r=await D.default(req("/api/db",{method:"PUT",headers:H,body:JSON.stringify({col:"tgmap",id:"x",data:{a:1}})}));assert.equal(r.status,400);
+ r=await D.default(req("/api/db?col=nope",{headers:H}));assert.equal(r.status,400)});
+await t("concurrent writes keep every document",async()=>{
+ await Promise.all([...Array(12).keys()].map(i=>D.default(req("/api/db",{method:"PUT",headers:H,body:JSON.stringify({col:"tasks",id:"c"+i,data:{who:"agent:a1",title:"x"+i,status:"done",due:"2026-12-01T09:00"}})}))));
+ const j=await (await D.default(req("/api/db?col=tasks",{headers:H}))).json();assert.equal(j.docs.length,12)});
+await t("asset upload/read/delete and type check",async()=>{
+ let r=await A.default(req("/api/asset",{method:"POST",headers:{...H,"content-type":"image/jpeg"},body:new Uint8Array([1,2,3])}));const {id}=await r.json();assert.match(id,/^[0-9a-f]{32}$/);
+ r=await A.default(req("/_blob/"+id,{headers:H}));assert.equal(r.status,200);assert.equal(r.headers.get("content-type"),"image/jpeg");
+ r=await A.default(req("/api/asset",{method:"POST",headers:{...H,"content-type":"text/html"},body:"<b>"}));assert.equal(r.status,415);
+ r=await A.default(req("/api/asset",{method:"POST",body:"x"}));assert.equal(r.status,401);
+ await A.default(req("/api/asset/"+id,{method:"DELETE",headers:H}));r=await A.default(req("/_blob/"+id,{headers:H}));assert.equal(r.status,404)});
+await t("config returns bot name",async()=>{assert.equal((await (await C.default(req("/api/config",{headers:H}))).json()).bot,"MalcamBot")});
+await t("setup needs key",async()=>{assert.equal((await SU.default(req("/api/tg-setup?key=bad"))).status,403);const r=await SU.default(req("/api/tg-setup?key=k1"));assert.equal((await r.json()).bot,"@MalcamBot")});
+
+const hook=(u,secret="wh")=>TG.default(req("/api/tg",{method:"POST",headers:{"x-telegram-bot-api-secret-token":secret},body:JSON.stringify(u)}));
+const put=(col,id,data)=>D.default(req("/api/db",{method:"PUT",headers:H,body:JSON.stringify({col,id,data})}));
+await t("webhook rejects wrong secret",async()=>{assert.equal((await hook({},"bad")).status,401)});
+await put("tglink","CODE12345678",{who:"agent:a1"});
+await t("start link connects the person",async()=>{sent.length=0;await hook({message:{chat:{id:555},from:{first_name:"Sony"},text:"/start CODE12345678"}});
+ const j=await (await D.default(req("/api/db?col=tgmap",{headers:H}))).json();assert.equal(j.docs[0].chat,555);assert.equal(j.docs[0].who,"agent:a1");assert.ok(sent.some(s=>s.m==="sendMessage"&&s.chat_id===555&&/Welcome/.test(s.text)))});
+await t("bad link code is refused",async()=>{sent.length=0;await hook({message:{chat:{id:777},text:"/start WRONG"}});assert.ok(sent.some(s=>/not valid/.test(s.text)));const j=await (await D.default(req("/api/db?col=tgmap",{headers:H}))).json();assert.equal(j.docs.length,1)});
+const due=new Date(Date.now()+7*3600e3-3600e3).toISOString().slice(0,16);
+await put("tasks","t1",{who:"agent:a1",type:"follow",title:"Ask for candidates",by:"Saren",status:"open",due});
+await put("tasks","t2",{who:"agent:zz",type:"call",title:"Not linked",status:"open",due});
+await t("reminders send once to connected people only",async()=>{sent.length=0;await R.default();const m=sent.filter(s=>s.m==="sendMessage");assert.equal(m.length,1);assert.equal(m[0].chat_id,555);assert.match(m[0].text,/Pheap Sony/);assert.match(m[0].text,/សួស្តី/);assert.equal(m[0].reply_markup.inline_keyboard.length,2);
+ sent.length=0;await R.default();assert.equal(sent.filter(s=>s.m==="sendMessage").length,0)});
+await t("stranger cannot press someone else's button",async()=>{sent.length=0;await hook({callback_query:{id:"q",data:"r:t1:d",message:{chat:{id:999},message_id:5}}});
+ const j=await (await D.default(req("/api/db?col=tasks",{headers:H}))).json();assert.equal(j.docs.find(x=>x.id==="t1").status,"open")});
+await t("help button flags task and alerts staff",async()=>{sent.length=0;await hook({callback_query:{id:"q",data:"r:t1:h",message:{chat:{id:555},message_id:5}}});
+ const t1=(await (await D.default(req("/api/db?col=tasks",{headers:H}))).json()).docs.find(x=>x.id==="t1");assert.equal(t1.reply,"help");assert.equal(t1.status,"open");
+ const st=sent.filter(s=>s.m==="sendMessage"&&["900","901"].includes(String(s.chat_id)));assert.equal(st.length,2);assert.match(st[0].text,/Needs help: Pheap Sony/)});
+await t("free text is saved and forwarded",async()=>{sent.length=0;await hook({message:{chat:{id:555},text:"My phone broke"}});
+ const t1=(await (await D.default(req("/api/db?col=tasks",{headers:H}))).json()).docs.find(x=>x.id==="t1");assert.equal(t1.tgMsgs[0].t,"My phone broke");assert.ok(sent.some(s=>String(s.chat_id)==="900"&&/My phone broke/.test(s.text)))});
+await t("done button completes the task",async()=>{await hook({callback_query:{id:"q",data:"r:t1:d",message:{chat:{id:555},message_id:5}}});
+ const t1=(await (await D.default(req("/api/db?col=tasks",{headers:H}))).json()).docs.find(x=>x.id==="t1");assert.equal(t1.status,"done");assert.equal(t1.outcome,"reached")});
+await t("tomorrow button moves due date and re-arms reminder",async()=>{await put("tasks","t3",{who:"agent:a1",type:"call",title:"L",status:"open",due:due,tgSent:"x"});
+ await hook({callback_query:{id:"q",data:"r:t3:l",message:{chat:{id:555},message_id:6}}});const t3=(await (await D.default(req("/api/db?col=tasks",{headers:H}))).json()).docs.find(x=>x.id==="t3");assert.equal(t3.due.slice(0,10),new Date(new Date(due.slice(0,10)+"T12:00:00Z").getTime()+864e5).toISOString().slice(0,10));assert.equal(t3.tgSent,undefined)});
+await t("send-now endpoint",async()=>{await put("tasks","t4",{who:"agent:a1",type:"meet",title:"Meet",status:"open",due:"2027-01-01T09:00"});sent.length=0;
+ let r=await (await S.default(req("/api/tgsend",{method:"POST",headers:H,body:JSON.stringify({taskId:"t4"})}))).json();assert.equal(r.ok,true);
+ r=await (await S.default(req("/api/tgsend",{method:"POST",headers:H,body:JSON.stringify({taskId:"t2"})}))).json();assert.equal(r.ok,false);assert.match(r.reason,/not connected/)});
+console.log(ok+" checks passed");

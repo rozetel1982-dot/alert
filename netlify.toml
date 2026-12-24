@@ -1,0 +1,9 @@
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/_blob/*"
+  to = "/api/asset/:splat"
+  status = 200
+  force = true
