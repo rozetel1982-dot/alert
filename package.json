@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Worker and Recruiter Management Platform with Telegram reminders",
-  "scripts": { "test": "node tests/run.mjs" },
-  "dependencies": { "@netlify/blobs": "^11.1.15" }
+  "scripts": {
+    "test": "node tests/run.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@netlify/blobs": "^11.1.15"
+  }
 }

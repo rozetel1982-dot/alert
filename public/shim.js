@@ -47,6 +47,20 @@
     upload: function (blob) { return api("/api/asset", { method: "POST", headers: { "content-type": blob.type || "image/jpeg" }, body: blob }).then(function (r) { if (!r.ok) throw new Error("upload"); return r.json(); }); },
     delete: function (id) { return api("/api/asset/" + id, { method: "DELETE" }).then(function () { return true; }); }
   };
+  /* Reads ID card photos on the server. Gives back the card details, or null if it is not an ID card. */
+  var idscan = {
+    maxCount: 2,
+    read: function (blobs) {
+      var f = new FormData();
+      blobs.forEach(function (b, i) { f.append("photo", b, "id-" + i + ".jpg"); });
+      return api("/api/scan-id", { method: "POST", body: f }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.ok) return j.card;
+          var e = new Error("scan " + r.status); e.code = r.status === 429 ? "rate_limited" : j.code; throw e;
+        });
+      });
+    }
+  };
   var downloads = {
     save: function (o) {
       var b = o.data instanceof Blob ? o.data : new Blob([o.data]), a = document.createElement("a");
@@ -54,5 +68,5 @@
       setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000); return Promise.resolve();
     }
   };
-  window.claude = { use: function (n) { return Promise.resolve(n === "db" ? db : n === "assets" ? assets : n === "downloads" ? downloads : null); } };
+  window.claude = { use: function (n) { return Promise.resolve(n === "db" ? db : n === "assets" ? assets : n === "idscan" ? idscan : n === "downloads" ? downloads : null); } };
 })();

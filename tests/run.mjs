@@ -84,4 +84,13 @@ await t("without a team list only a Netlify login gets in",async()=>{const o=pro
  process.env.TEAM_USERS=o;assert.equal((await D.default(req("/api/db?col=agents"),nf)).status,401)});
 await t("webhook is closed when no bot is set",async()=>{const {TELEGRAM_BOT_TOKEN:a,TELEGRAM_WEBHOOK_SECRET:b}=process.env;process.env.TELEGRAM_BOT_TOKEN=process.env.TELEGRAM_WEBHOOK_SECRET="";assert.equal((await hook({},"")).status,401);Object.assign(process.env,{TELEGRAM_BOT_TOKEN:a,TELEGRAM_WEBHOOK_SECRET:b})});
 await t("works without SESSION_SECRET",async()=>{process.env.SESSION_SECRET="";const r=await L.default(req("/api/login",{method:"POST",body:JSON.stringify({user:"pheap",pass:"pw2"})}));const c=r.headers.get("set-cookie").split(";")[0];assert.equal((await (await ME.default(req("/api/me",{headers:{cookie:c}}))).json()).user,"pheap");process.env.SESSION_SECRET="s3cret"});
+await t("ID scan checks login and photos, and returns the card",async()=>{const SC=(await import("../netlify/functions/scan-id.mjs")).default,f=globalThis.fetch,E=console.error;process.env.ANTHROPIC_API_KEY="x";console.error=()=>{};
+ let body=null,reply={},stop="end_turn",status=200;globalThis.fetch=async(u,o)=>{body=JSON.parse(o.body);return new Response(JSON.stringify(status===200?{type:"message",role:"assistant",stop_reason:stop,content:[{type:"text",text:JSON.stringify(reply)}]}:{type:"error",error:{type:"x",message:"x"}}),{status,headers:{"content-type":"application/json","x-should-retry":"false"}})};
+ const scan=(n,type="image/jpeg",h=H)=>{const d=new FormData();for(let i=0;i<n;i++)d.append("photo",new Blob([new Uint8Array([1,2,3])],{type}),"a.jpg");return SC(req("/api/scan-id",{method:"POST",headers:h,body:d}))};
+ try{assert.equal((await scan(1,"image/jpeg",{})).status,401);assert.equal((await scan(0)).status,415);assert.equal((await scan(3)).status,415);assert.equal((await scan(1,"text/html")).status,415);assert.equal(body,null);
+ reply={is_id_card:true,nl:"SOK DARA",unsure:[]};assert.deepEqual(await (await scan(2)).json(),{card:{nl:"SOK DARA",unsure:[]}});assert.equal(body.messages[0].content.filter(c=>c.type==="image").length,2);
+ reply={is_id_card:false};assert.deepEqual(await (await scan(1)).json(),{card:null});
+ stop="refusal";assert.equal((await scan(1)).status,502);
+ for(const [s,c] of [[429,"rate_limited"],[400,"image_rejected"],[401,"unavailable"],[500,"unavailable"]]){status=s;assert.equal((await (await scan(1)).json()).code,c)}}
+ finally{globalThis.fetch=f;console.error=E}});
 console.log(ok+" checks passed");

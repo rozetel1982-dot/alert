@@ -20,6 +20,10 @@ Add these environment variables to the Netlify project, then deploy again.
 - **Without `TEAM_USERS`:** only people who can open this private Netlify project. They go straight in with their Netlify login. If the project is made public before `TEAM_USERS` is set, nobody can get in.
 - **With `TEAM_USERS`:** each person signs in with their name and password. Make the project public if they have no Netlify login.
 
+### Scan ID card
+
+Claude reads the photo and fills in the form, through Netlify AI Gateway. There is no key to add. Each scan uses the Netlify team's credits. The photos are sent to Anthropic, which keeps data for 30 days with the model used here, so scan a card only with the person's permission.
+
 ### Connect the Telegram bot
 
 1. Add `TELEGRAM_BOT_TOKEN` and deploy to production.

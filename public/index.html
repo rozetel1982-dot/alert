@@ -673,7 +673,7 @@ $("sync").onclick=e=>{if(e.target.id!=="imp"||!DB)return;const have=new Set(A.ma
 render();status();
 (async()=>{try{AS=window.claude?await window.claude.use("assets"):null;wUI()}catch(e){}})();
 let SM=null,SMX=null;
-(async()=>{try{SM=window.claude?await window.claude.use("sample"):null;if(SM){const l=await SM.limits().catch(()=>null);SMX=l&&l.images?l.images:null}}catch(e){}
+(async()=>{try{SM=window.claude?await window.claude.use("idscan"):null;SMX=SM?{maxCount:SM.maxCount}:null}catch(e){}
  if(SMX){$("ascanrow").hidden=false;$("wscanrow").hidden=false;wUI()}})();
 const lev=(a,b)=>{const m=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){let p=m[0];m[0]=i;for(let j=1;j<=b.length;j++){const t=m[j];m[j]=Math.min(m[j]+1,m[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return m[b.length]};
 function clearScan(k){const m=$(k+"scanm");if(m)m.dataset.def=m.dataset.def||m.textContent;if(m)m.textContent=m.dataset.def;
@@ -690,25 +690,11 @@ function cleanID(d){
  o.di=t(d.district,60);
  o.unsure=(Array.isArray(d.unsure)?d.unsure:[]).map(x=>String(x)).slice(0,20);
  return o}
-const ID_PROMPT=()=>`You are reading photos of a Cambodian national identity card (អត្តសញ្ញាណប័ណ្ណសញ្ជាតិខ្មែរ), front and/or back. Extract only what is clearly printed. Never guess: use "" for anything unreadable or missing.
-Reply with ONLY one JSON object with these keys:
-"nk": full name in Khmer script,
-"nl": full name in Latin letters as printed,
-"sx": "Female" or "Male" (ស្រី = Female, ប្រុស = Male),
-"dob": date of birth as YYYY-MM-DD,
-"ht": height in centimetres as a number,
-"pob": place of birth in English letters,
-"ad": address in English letters (house, street, village, commune, district, province) as far as printed,
-"idn": the ID card number, digits only,
-"idd": issue date as YYYY-MM-DD,
-"exp": expiry date as YYYY-MM-DD,
-"province": the province or capital of the ADDRESS, exactly one of: ${PROV.join(", ")} (or ""),
-"district": the district, khan or municipality of the ADDRESS in English letters,
-"unsure": array of the key names you are not confident about.
-Convert Khmer numerals to digits and Khmer dates to YYYY-MM-DD (Gregorian). If the image is not an identity card, reply {"error":"not an ID card"}.`;
-async function readID(files){return cleanID(await SM.json(ID_PROMPT(),{images:[...files].slice(0,SMX.maxCount),cache:false}))}
+/* Phone photos are made smaller first, so they upload quickly. The server asks Claude to read them. */
+async function readID(files){let ps;try{ps=await Promise.all([...files].slice(0,SMX.maxCount).map(f=>shrinkMax(f,2000)))}catch(e){throw{code:"image_rejected"}}
+ return cleanID(await SM.read(ps))}
 function idErr(e){const c=e&&e.code;
- return c==="not_granted"?"Claude was not allowed to read the image, so nothing was filled.":c==="rate_limited"?"Too many requests. Wait a minute and try again.":c==="image_rejected"?"The photo could not be used. Choose a JPG or PNG under 20 MB.":c==="cancelled"?"Cancelled.":"Could not read the ID card. Try a clearer photo or fill the form by hand."}
+ return c==="unavailable"?"ID scanning is not available right now. Try again later or fill the form by hand.":c==="rate_limited"?"Too many requests. Wait a minute and try again.":c==="image_rejected"?"The photo could not be used. Choose a clear JPG or PNG photo.":c==="cancelled"?"Cancelled.":"Could not read the ID card. Try a clearer photo or fill the form by hand."}
 async function scanID(files,k){
  const m=$(k+"scanm"),b=$(k+"scan");
  if(!SM||!SMX||!files.length)return null;
