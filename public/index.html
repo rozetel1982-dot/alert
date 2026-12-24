@@ -26,8 +26,8 @@ button.d{color:var(--bad)}
 .stats div{background:var(--sf);padding:10px 14px}
 .stats b{display:block;font:700 22px Georgia,serif}
 .stats span{color:var(--mut);font-size:12px}
-main{display:grid;grid-template-columns:270px 1fr;gap:16px;padding:8px 20px 28px;align-items:start}
-@media(max-width:820px){main{grid-template-columns:1fr}}
+main{display:grid;grid-template-columns:270px minmax(0,1fr);gap:16px;padding:8px 20px 28px;align-items:start}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
 aside{background:var(--sf);border:1px solid var(--ln);border-radius:6px;max-height:70vh;overflow:auto}
 aside button{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--ln);border-radius:0;background:none;padding:8px 12px}
 aside button.on{background:var(--hl);box-shadow:inset 3px 0 var(--pri)}
@@ -122,7 +122,7 @@ a.rl{color:var(--pri);text-decoration:underline;cursor:pointer}#rp table{min-wid
 <body>
 <header>
   <div><h1>Worker & Recruiter Management Platform</h1><p>Local agents in all 25 provinces and the capital</p></div>
-  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="rw">Register worker</button><button id="mp"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-3px"><path d="M8 14.5s4.5-4.2 4.5-8a4.5 4.5 0 1 0-9 0c0 3.8 4.5 8 4.5 8z"/><circle cx="8" cy="6.5" r="1.6"/></svg> Map</button><button id="oc"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-3px"><rect x="5.5" y="1" width="5" height="3.5" rx=".8"/><rect x="1" y="11.5" width="4" height="3.5" rx=".8"/><rect x="6" y="11.5" width="4" height="3.5" rx=".8"/><rect x="11" y="11.5" width="4" height="3.5" rx=".8"/><path d="M8 4.5V8M2.8 11.5V8H13.2V11.5M8 8v3.5"/></svg> Org chart</button><button id="alBtn">Alert mode</button><button id="fuBtn">Follow-ups</button><button id="acBtn">Academy</button><button id="wv">Workers</button><button id="gb">Growth chart</button><button id="exp">Export Excel</button><button class="p" id="add">Add agent</button></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="p" id="rw">Register worker</button><button id="mp"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-3px"><path d="M8 14.5s4.5-4.2 4.5-8a4.5 4.5 0 1 0-9 0c0 3.8 4.5 8 4.5 8z"/><circle cx="8" cy="6.5" r="1.6"/></svg> Map</button><button id="oc"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true" style="vertical-align:-3px"><rect x="5.5" y="1" width="5" height="3.5" rx=".8"/><rect x="1" y="11.5" width="4" height="3.5" rx=".8"/><rect x="6" y="11.5" width="4" height="3.5" rx=".8"/><rect x="11" y="11.5" width="4" height="3.5" rx=".8"/><path d="M8 4.5V8M2.8 11.5V8H13.2V11.5M8 8v3.5"/></svg> Org chart</button><button id="alBtn">Alert mode</button><button id="fuBtn">Follow-ups</button><button id="acBtn">Academy</button><button id="wv">Workers</button><button id="gb">Growth chart</button><button id="exp">Export Excel</button><button class="p" id="add">Add agent</button><button id="so" type="button" hidden>Sign out</button></div>
 </header>
 <section class="stats" id="stats" aria-label="Totals"></section>
 <div id="sync" class="note" style="margin:0 20px 8px" aria-live="polite"></div>
@@ -1088,6 +1088,9 @@ $("alSnz").onclick=()=>{const t=alCur;if(!t)return;alSnz[t.id]=Date.now()+10*600
 $("alMu").onclick=()=>{alMute=true;alStop()};
 $("dlgAl").addEventListener("cancel",e=>{e.preventDefault()});
 
+/* Signing out only makes sense with a team password. The Netlify login is outside this app. */
+fetch("/api/me",{credentials:"same-origin"}).then(r=>r.ok?r.json():null).then(j=>{if(j&&j.via==="team")$("so").hidden=false}).catch(()=>{});
+$("so").onclick=async()=>{try{await fetch("/api/logout",{method:"POST",credentials:"same-origin"})}catch(e){$("sync").textContent="Could not sign out. Check your internet.";return}location.href="/login.html"};
 CRMOK=true;
 (async()=>{
  let db=null;try{db=window.claude?await window.claude.use("db"):null}catch(e){}

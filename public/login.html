@@ -5,7 +5,9 @@
 <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
 <button>Sign in</button><div id="e" role="alert"></div></form>
 <script>
+/* Already signed in: go straight to the app. */
+fetch("/api/me",{cache:"no-store"}).then(function(r){if(r.ok)location.replace("/")}).catch(function(){});
 document.getElementById("f").onsubmit=async function(ev){ev.preventDefault();var e=document.getElementById("e");e.textContent="";
 try{var r=await fetch("/api/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({user:document.getElementById("u").value,pass:document.getElementById("p").value})});
-if(r.ok)location.href="/";else e.textContent="Wrong name or password.";}catch(x){e.textContent="Could not reach the server. Try again."}};
+if(r.ok)location.href="/";else e.textContent=r.status===401?"Wrong name or password.":r.status===429?"Too many tries. Wait one minute, then try again.":r.status===503?"Sign-in is not set up yet. Ask the person who manages this site.":"Something went wrong. Try again.";}catch(x){e.textContent="Could not reach the server. Try again."}};
 </script></body></html>
